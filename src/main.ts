@@ -1,0 +1,359 @@
+
+import './styles/main.css'
+
+import { buildTree } from './core/tree-builder'
+import { filterTree } from './core/filters'
+import { formatTree } from './core/tree-formatter'
+import {
+  readDirectory,
+  readDroppedDirectory,
+} from './adapters/directory-reader'
+import type { DirectoryReadResult } from './adapters/directory-reader'
+import { copyToClipboard } from './adapters/clipboard'
+
+import type { TreeFilterOptions, TreeNode } from './core/types'
+
+const app = document.querySelector<HTMLDivElement>('#app')
+
+if (!app) {
+  throw new Error('Elemento principal da aplicação não encontrado.')
+}
+
+let originalTree: TreeNode | null = null
+let currentText = ''
+let isReading = false
+let dragCounter = 0
+
+app.innerHTML = `
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="FileStru início">
+        <span class="brand-icon">F</span>
+        <span>FileStru</span>
+      </a>
+      <span class="topbar-note">Folder Structure Copier</span>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">
+        <span class="eyebrow-dot"></span>
+        SIMPLE. PRIVATE. IN YOUR BROWSER.
+      </div>
+
+      <h1>Your folders,<br><span>beautifully structured.</span></h1>
+
+      <p class="hero-description">
+        Turn any folder into a clean, shareable text tree.
+        No uploads, no accounts, no complications.
+      </p>
+
+      <button class="select-button" id="select-folder" type="button">
+        <span class="button-icon">＋</span>
+        Select a folder
+      </button>
+
+      <p class="privacy-note">
+        <span>🔒</span> Your files stay on your device.
+      </p>
+    </section>
+
+    <section class="workspace" aria-label="Folder structure workspace">
+      <div class="workspace-heading">
+        <div>
+          <span class="section-kicker">YOUR WORKSPACE</span>
+          <h2>Structure preview</h2>
+        </div>
+        <span class="status-pill" id="status">Waiting for a folder</span>
+      </div>
+
+      <div class="workspace-grid">
+        <aside class="settings-panel">
+          <div class="panel-heading">
+            <h3>Settings</h3>
+            <button class="text-button" id="reset-filters" type="button">
+              Reset
+            </button>
+          </div>
+
+          <label class="field-label" for="ignored-patterns">
+            Ignore files and folders
+          </label>
+          <textarea
+            id="ignored-patterns"
+            rows="6"
+            spellcheck="false"
+            placeholder="node_modules&#10;.git&#10;dist&#10;*.log"
+          >node_modules
+.git
+dist
+build
+vendor</textarea>
+          <p class="field-help">
+            One name or pattern per line. Use *.ext to ignore file extensions.
+          </p>
+
+          <div class="field-divider"></div>
+
+          <label class="field-label" for="max-depth">
+            Maximum depth
+          </label>
+          <select id="max-depth">
+            <option value="all">Unlimited</option>
+            <option value="1">1 level</option>
+            <option value="2">2 levels</option>
+            <option value="3">3 levels</option>
+            <option value="4">4 levels</option>
+            <option value="5">5 levels</option>
+          </select>
+          <p class="field-help">
+            Limit how many directory levels appear in the result.
+          </p>
+        </aside>
+
+        <div class="preview-panel">
+          <div class="preview-toolbar">
+            <div class="preview-file">
+              <span class="file-icon">▤</span>
+              <span id="preview-name">No folder selected</span>
+            </div>
+            <button class="copy-button" id="copy-tree" type="button" disabled>
+              Copy structure
+            </button>
+          </div>
+
+          <div class="tree-container">
+            <div class="empty-state" id="empty-state">
+              <div class="empty-icon">⌘</div>
+              <h3>Your folder tree will appear here</h3>
+              <p>Select a folder or drag and drop one into this workspace.</p>
+            </div>
+            <pre class="tree-output" id="tree-output" hidden></pre>
+          </div>
+
+          <div class="preview-footer">
+            <span id="item-count">No items yet</span>
+            <span>Plain text output</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>FileStru</span>
+      <span>Made for developers and organized minds.</span>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+`
+
+const selectButton = document.querySelector<HTMLButtonElement>('#select-folder')!
+const copyButton = document.querySelector<HTMLButtonElement>('#copy-tree')!
+const resetButton = document.querySelector<HTMLButtonElement>('#reset-filters')!
+const ignoredInput = document.querySelector<HTMLTextAreaElement>('#ignored-patterns')!
+const depthInput = document.querySelector<HTMLSelectElement>('#max-depth')!
+const treeOutput = document.querySelector<HTMLPreElement>('#tree-output')!
+const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!
+const status = document.querySelector<HTMLSpanElement>('#status')!
+const previewName = document.querySelector<HTMLSpanElement>('#preview-name')!
+const itemCount = document.querySelector<HTMLSpanElement>('#item-count')!
+const toast = document.querySelector<HTMLDivElement>('#toast')!
+const dropTarget = document.querySelector<HTMLDivElement>('.workspace-grid')!
+
+let toastTimeout: number | undefined
+
+function showToast(message: string): void {
+  toast.textContent = message
+  toast.classList.add('visible')
+
+  window.clearTimeout(toastTimeout)
+  toastTimeout = window.setTimeout(() => {
+    toast.classList.remove('visible')
+  }, 2600)
+}
+
+function getFilterOptions(): TreeFilterOptions {
+  const depthValue = depthInput.value
+
+  return {
+    ignoredPatterns: ignoredInput.value.split('\n'),
+    maxDepth: depthValue === 'all' ? null : Number(depthValue),
+  }
+}
+
+function updatePreview(): void {
+  if (!originalTree) return
+
+  const filteredTree = filterTree(originalTree, getFilterOptions())
+  currentText = formatTree(filteredTree)
+
+  treeOutput.textContent = currentText
+  treeOutput.hidden = false
+  emptyState.hidden = true
+
+  const visibleCount = countTreeNodes(filteredTree) - 1
+  itemCount.textContent = `${visibleCount} ${visibleCount === 1 ? 'item' : 'items'}`
+  status.textContent = 'Structure generated'
+  status.classList.add('ready')
+  copyButton.disabled = false
+}
+
+function countTreeNodes(node: TreeNode): number {
+  return 1 + node.children.reduce(
+    (total, child) => total + countTreeNodes(child),
+    0,
+  )
+}
+
+function setLoading(loading: boolean): void {
+  isReading = loading
+  selectButton.disabled = loading
+  selectButton.classList.toggle('loading', loading)
+
+  selectButton.innerHTML = loading
+    ? '<span class="button-icon">…</span> Reading folder'
+    : '<span class="button-icon">＋</span> Select a folder'
+}
+
+async function loadDirectory(
+  readOperation: () => Promise<DirectoryReadResult | null>,
+): Promise<void> {
+  if (isReading) return
+
+  setLoading(true)
+
+  try {
+    const result = await readOperation()
+
+    if (!result) return
+
+    originalTree = buildTree(result.entries, result.rootName)
+
+    previewName.textContent = result.rootName
+    updatePreview()
+
+    showToast('Folder structure generated successfully.')
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.message
+      : 'Could not read this folder.'
+
+    showToast(message)
+    console.error(error)
+  } finally {
+    setLoading(false)
+  }
+}
+
+selectButton.addEventListener('click', () => {
+  void loadDirectory(readDirectory)
+})
+
+// Drag and drop area
+
+dropTarget.style.position = 'relative'
+
+const dropOverlay = document.createElement('div')
+
+dropOverlay.textContent = 'Drop your folder here'
+
+Object.assign(dropOverlay.style, {
+  position: 'absolute',
+  inset: '0',
+  zIndex: '10',
+  display: 'none',
+  alignItems: 'center',
+  justifyContent: 'center',
+  border: '2px dashed #39966b',
+  borderRadius: '12px',
+  background: 'rgba(240, 250, 244, 0.96)',
+  color: '#23744f',
+  fontSize: '18px',
+  fontWeight: '600',
+  pointerEvents: 'none',
+})
+
+dropTarget.appendChild(dropOverlay)
+
+dropTarget.addEventListener('dragenter', (event) => {
+  event.preventDefault()
+
+  if (isReading) return
+
+  dragCounter++
+  dropOverlay.style.display = 'flex'
+})
+
+dropTarget.addEventListener('dragover', (event) => {
+  event.preventDefault()
+
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'copy'
+  }
+})
+
+dropTarget.addEventListener('dragleave', (event) => {
+  event.preventDefault()
+
+  if (isReading) return
+
+  dragCounter = Math.max(0, dragCounter - 1)
+
+  if (dragCounter === 0) {
+    dropOverlay.style.display = 'none'
+  }
+})
+
+dropTarget.addEventListener('drop', (event) => {
+  event.preventDefault()
+
+  dragCounter = 0
+  dropOverlay.style.display = 'none'
+
+  if (isReading || !event.dataTransfer) return
+
+  const dataTransfer = event.dataTransfer
+
+  void loadDirectory(
+    () => readDroppedDirectory(dataTransfer),
+  )
+})
+
+// Prevent the browser from opening dropped files outside the workspace.
+
+document.addEventListener('dragover', (event) => {
+  event.preventDefault()
+})
+
+document.addEventListener('drop', (event) => {
+  event.preventDefault()
+})
+
+// Clipboard
+
+copyButton.addEventListener('click', async () => {
+  if (!currentText) return
+
+  try {
+    await copyToClipboard(currentText)
+    showToast('Structure copied to clipboard.')
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.message
+      : 'Could not copy the structure.'
+
+    showToast(message)
+  }
+})
+
+// Filters
+
+ignoredInput.addEventListener('input', updatePreview)
+depthInput.addEventListener('change', updatePreview)
+
+resetButton.addEventListener('click', () => {
+  ignoredInput.value = 'node_modules\n.git\ndist\nbuild\nvendor'
+  depthInput.value = 'all'
+  updatePreview()
+  showToast('Filters restored to defaults.')
+})
