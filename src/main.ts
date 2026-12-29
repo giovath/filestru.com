@@ -13,6 +13,16 @@ import { copyToClipboard } from './adapters/clipboard'
 
 import type { TreeFilterOptions, TreeNode } from './core/types'
 
+declare global {
+  interface Window {
+    gtag?: (
+      command: string,
+      eventName: string,
+      parameters?: Record<string, string | number | boolean>,
+    ) => void
+  }
+}
+
 const app = document.querySelector<HTMLDivElement>('#app')
 
 if (!app) {
@@ -180,6 +190,19 @@ const dropTarget = document.querySelector<HTMLDivElement>('.workspace-grid')!
 
 let toastTimeout: number | undefined
 
+// Google Analytics
+
+function trackEvent(
+  eventName: string,
+  parameters: Record<string, string | number | boolean> = {},
+): void {
+  if (typeof window.gtag !== 'function') return
+
+  window.gtag('event', eventName, parameters)
+}
+
+// Notifications
+
 function showToast(message: string): void {
   toast.textContent = message
   toast.classList.add('visible')
@@ -189,6 +212,8 @@ function showToast(message: string): void {
     toast.classList.remove('visible')
   }, 2600)
 }
+
+// Sponsored ad session control
 
 function hasShownSponsoredAd(): boolean {
   if (adShownInMemory) return true
@@ -209,6 +234,8 @@ function markSponsoredAdAsShown(): void {
     // The in-memory flag still prevents repeated openings in this page.
   }
 }
+
+// Tree and filters
 
 function getFilterOptions(): TreeFilterOptions {
   const depthValue = depthInput.value
@@ -255,6 +282,7 @@ function setLoading(loading: boolean): void {
 
 async function loadDirectory(
   readOperation: () => Promise<DirectoryReadResult | null>,
+  source: 'picker' | 'drag_and_drop',
 ): Promise<void> {
   if (isReading) return
 
@@ -270,6 +298,11 @@ async function loadDirectory(
     previewName.textContent = result.rootName
     updatePreview()
 
+    trackEvent('folder_structure_generated', {
+      source,
+      visible_items: countTreeNodes(filterTree(originalTree, getFilterOptions())) - 1,
+    })
+
     showToast('Folder structure generated successfully.')
   } catch (error) {
     const message = error instanceof Error
@@ -284,7 +317,9 @@ async function loadDirectory(
 }
 
 selectButton.addEventListener('click', () => {
-  void loadDirectory(readDirectory)
+  trackEvent('select_folder')
+
+  void loadDirectory(readDirectory, 'picker')
 })
 
 // Drag and drop area
@@ -354,6 +389,7 @@ dropTarget.addEventListener('drop', (event) => {
 
   void loadDirectory(
     () => readDroppedDirectory(dataTransfer),
+    'drag_and_drop',
   )
 })
 
@@ -411,10 +447,17 @@ copyButton.addEventListener('click', async () => {
 
     showToast('Structure copied to clipboard.')
 
+    trackEvent('copy_success')
+
     if (sponsoredWindow) {
       try {
         sponsoredWindow.location.href = DIRECT_LINK
+
         markSponsoredAdAsShown()
+
+        trackEvent('sponsored_redirect_initiated', {
+          placement: 'copy_button',
+        })
       } catch {
         sponsoredWindow.close()
       }
@@ -437,12 +480,30 @@ copyButton.addEventListener('click', async () => {
 
 // Filters
 
-ignoredInput.addEventListener('input', updatePreview)
-depthInput.addEventListener('change', updatePreview)
+ignoredInput.addEventListener('change', () => {
+  updatePreview()
+
+  trackEvent('filter_changed', {
+    filter_type: 'ignored_patterns',
+  })
+})
+
+depthInput.addEventListener('change', () => {
+  updatePreview()
+
+  trackEvent('filter_changed', {
+    filter_type: 'maximum_depth',
+    depth: depthInput.value,
+  })
+})
 
 resetButton.addEventListener('click', () => {
   ignoredInput.value = 'node_modules\n.git\ndist\nbuild\nvendor'
   depthInput.value = '5'
+
   updatePreview()
+
+  trackEvent('reset_filters')
+
   showToast('Filters restored to defaults.')
 })
