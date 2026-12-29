@@ -166,10 +166,10 @@ vendor</textarea>
       </div>
     </section>
 
-    <footer class="footer">
-      <span>FileStru</span>
-      <span>Made for developers and organized minds.</span>
-    </footer>
+<footer class="footer">
+  <span>FileStru</span>
+  <span>Make folder structures easier to understand and share.</span>
+</footer>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </main>
