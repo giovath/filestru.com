@@ -22,6 +22,11 @@ body {
   min-height: 100vh;
 }
 
+.tree-output {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 button,
 textarea,
 select {
