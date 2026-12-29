@@ -19,10 +19,15 @@ if (!app) {
   throw new Error('Elemento principal da aplicação não encontrado.')
 }
 
+const DIRECT_LINK = 'https://uplcm.com/4/12592215'
+const AD_SESSION_KEY = 'filestru_ad_shown'
+
 let originalTree: TreeNode | null = null
 let currentText = ''
 let isReading = false
+let isCopying = false
 let dragCounter = 0
+let adShownInMemory = false
 
 app.innerHTML = `
   <main class="app-shell">
@@ -127,6 +132,13 @@ vendor</textarea>
             </button>
           </div>
 
+          <p
+            class="field-help"
+            style="margin: 0; padding: 8px 15px; border-bottom: 1px solid #e9ece7;"
+          >
+            Your first copy in each session may open a sponsored tab.
+          </p>
+
           <div class="tree-container">
             <div class="empty-state" id="empty-state">
               <div class="empty-icon">⌘</div>
@@ -176,6 +188,26 @@ function showToast(message: string): void {
   toastTimeout = window.setTimeout(() => {
     toast.classList.remove('visible')
   }, 2600)
+}
+
+function hasShownSponsoredAd(): boolean {
+  if (adShownInMemory) return true
+
+  try {
+    return sessionStorage.getItem(AD_SESSION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markSponsoredAdAsShown(): void {
+  adShownInMemory = true
+
+  try {
+    sessionStorage.setItem(AD_SESSION_KEY, '1')
+  } catch {
+    // The in-memory flag still prevents repeated openings in this page.
+  }
 }
 
 function getFilterOptions(): TreeFilterOptions {
@@ -335,20 +367,71 @@ document.addEventListener('drop', (event) => {
   event.preventDefault()
 })
 
-// Clipboard
+// Clipboard and sponsored Direct Link
 
 copyButton.addEventListener('click', async () => {
-  if (!currentText) return
+  if (!currentText || isCopying) return
+
+  isCopying = true
+  copyButton.disabled = true
+
+  let copyOperation: Promise<void>
 
   try {
-    await copyToClipboard(currentText)
-    showToast('Structure copied to clipboard.')
+    // Start clipboard access before opening a new tab.
+    copyOperation = copyToClipboard(currentText)
   } catch (error) {
     const message = error instanceof Error
       ? error.message
       : 'Could not copy the structure.'
 
     showToast(message)
+    isCopying = false
+    copyButton.disabled = !currentText
+    return
+  }
+
+  let sponsoredWindow: Window | null = null
+
+  if (!hasShownSponsoredAd()) {
+    try {
+      // Reserve the tab synchronously during the user's click.
+      sponsoredWindow = window.open('about:blank', '_blank')
+
+      if (sponsoredWindow) {
+        sponsoredWindow.opener = null
+      }
+    } catch {
+      sponsoredWindow = null
+    }
+  }
+
+  try {
+    await copyOperation
+
+    showToast('Structure copied to clipboard.')
+
+    if (sponsoredWindow) {
+      try {
+        sponsoredWindow.location.href = DIRECT_LINK
+        markSponsoredAdAsShown()
+      } catch {
+        sponsoredWindow.close()
+      }
+    }
+  } catch (error) {
+    if (sponsoredWindow) {
+      sponsoredWindow.close()
+    }
+
+    const message = error instanceof Error
+      ? error.message
+      : 'Could not copy the structure.'
+
+    showToast(message)
+  } finally {
+    isCopying = false
+    copyButton.disabled = !currentText
   }
 })
 
