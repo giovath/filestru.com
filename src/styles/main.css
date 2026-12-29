@@ -61,15 +61,12 @@ button:disabled {
   letter-spacing: -0.7px;
 }
 
-.brand-icon {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  color: #fff;
-  background: #187a55;
-  font-size: 17px;
+.brand-logo {
+  width: 34px;
+  height: 34px;
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .topbar-note,
@@ -380,7 +377,7 @@ button:disabled {
 
 .empty-state p {
   margin: 0;
-  color: #9aa29b;
+  color: #7d897f;
   font-size: 11px;
 }
 
@@ -402,7 +399,7 @@ button:disabled {
   gap: 12px;
   padding: 0 15px;
   border-top: 1px solid #e9ece7;
-  color: #929a93;
+  color: #7d897f;
   font-size: 10px;
 }
 
@@ -411,7 +408,7 @@ button:disabled {
   justify-content: space-between;
   gap: 15px;
   padding: 28px 2px 35px;
-  color: #929a93;
+  color: #7d897f;
   font-size: 10px;
 }
 
@@ -437,6 +434,14 @@ button:disabled {
 .toast.visible {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+button:focus-visible,
+a:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid #24815d;
+  outline-offset: 3px;
 }
 
 [hidden] {

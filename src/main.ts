@@ -28,7 +28,13 @@ app.innerHTML = `
   <main class="app-shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="FileStru início">
-        <span class="brand-icon">F</span>
+        <img
+          class="brand-logo"
+          src="/assets/FileStru_L.png"
+          alt=""
+          width="32"
+          height="32"
+        />
         <span>FileStru</span>
       </a>
       <span class="topbar-note">Folder Structure Copier</span>
@@ -98,12 +104,12 @@ vendor</textarea>
             Maximum depth
           </label>
           <select id="max-depth">
-            <option value="all">Unlimited</option>
+            <option value="all" hidden>Unlimited</option>
             <option value="1">1 level</option>
             <option value="2">2 levels</option>
             <option value="3">3 levels</option>
             <option value="4">4 levels</option>
-            <option value="5">5 levels</option>
+            <option value="5" selected>5 levels</option>
           </select>
           <p class="field-help">
             Limit how many directory levels appear in the result.
@@ -353,7 +359,7 @@ depthInput.addEventListener('change', updatePreview)
 
 resetButton.addEventListener('click', () => {
   ignoredInput.value = 'node_modules\n.git\ndist\nbuild\nvendor'
-  depthInput.value = 'all'
+  depthInput.value = '5'
   updatePreview()
   showToast('Filters restored to defaults.')
 })
